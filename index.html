@@ -1838,5 +1838,159 @@ else{
   },{passive:true});
 }
 </script>
+
+
+<!-- ── SAYAÇ HESAPLAMA (başlangıç) ── -->
+<style>
+  .mode-btns{flex-wrap:wrap;justify-content:flex-end;flex-shrink:1}
+  .sh-bas{display:flex;justify-content:space-between;align-items:center;background:var(--accent);color:#fff;border-radius:var(--radius);padding:14px 16px;margin-bottom:12px}
+  .sh-bas small{display:block;opacity:.7;font-size:12px}
+  .sh-bas button{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
+  .sh-kart{border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+  .sh-kart h4{font-size:13px;color:var(--accent);margin-bottom:10px}
+  .sh-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface2);border-radius:10px;padding:4px;margin-bottom:8px}
+  .sh-seg button{border:0;border-radius:7px;padding:9px;background:none;color:var(--muted);font:500 14px 'DM Sans',sans-serif;cursor:pointer}
+  .sh-seg button.on{background:var(--accent);color:#fff}
+  .sh-iki{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .sh-kart label{font-size:12px;color:var(--muted)}
+  .sh-faz{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 56px;gap:8px;align-items:center}
+  .sh-faz span{font-size:12px;color:var(--muted)}
+  .sh-faz span.sh-fark{text-align:right;font:500 14px 'DM Mono',monospace;color:var(--text)}
+  #sh-hata{color:var(--danger);font-size:13px;margin-top:8px}
+  .sh-sonuc{background:#143d29;color:#fff;border:0}
+  .sh-satir{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.12)}
+  .sh-toplam{display:flex;justify-content:space-between;align-items:baseline;padding-top:12px}
+  .sh-toplam strong{font:500 30px 'DM Mono',monospace}
+  .sh-toplam.asim strong{color:#e8c27a}
+  .sh-alt{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+  .sh-alt .btn{justify-content:center}
+</style>
+<script>
+(function(){
+  const HAK={'15':{'1+1':30,'2+1':40},'7':{'1+1':15,'2+1':20}};
+  const FAZ=['L1','L2','L3'];
+  let gun='15',tip='1+1',ozet='';
+
+  const btn=document.createElement('button');
+  btn.className='plaka-search-btn';
+  btn.textContent='SAYAÇ HESAPLAMA';
+  q('plaka-search-btn').insertAdjacentElement('afterend',btn);
+
+  const ov=document.createElement('div');
+  ov.className='plaka-search-overlay';
+  ov.innerHTML=`<div class="plaka-search-sheet">
+    <div class="sh-bas"><div><b>Elektrik tüketim hesabı</b><small>Akasya Termal Tesisleri</small></div><button id="sh-kapat" aria-label="Kapat">✕</button></div>
+    <div class="sh-kart"><h4>Konaklama bilgileri</h4>
+      <div class="sh-seg" data-k="gun"><button class="on" data-v="15">15 günlük devre</button><button data-v="7">7 günlük devre</button></div>
+      <div class="sh-seg" data-k="tip"><button class="on" data-v="1+1">1+1</button><button data-v="2+1">2+1</button></div>
+      <label>Oda no<input id="sh-oda" inputmode="numeric" placeholder="örn. 307"></label>
+      <div class="sh-iki"><label>Kullanım hakkı (kWh)<input id="sh-hak" inputmode="decimal" value="30"></label><label>kWh ücreti (TL)<input id="sh-fiyat" inputmode="decimal" value="30"></label></div>
+    </div>
+    <div class="sh-kart"><h4>Sayaç okumaları (kWh)</h4>
+      <div class="sh-faz"><span></span><span>Giriş</span><span>Çıkış</span><span class="sh-fark">Fark</span>
+      ${FAZ.map(l=>`<b>${l}</b><input id="sh-g${l}" inputmode="decimal" aria-label="${l} giriş"><input id="sh-c${l}" inputmode="decimal" aria-label="${l} çıkış"><span class="sh-fark" id="sh-f${l}">–</span>`).join('')}
+      </div><div id="sh-hata"></div>
+    </div>
+    <div class="sh-kart sh-sonuc">
+      <div class="sh-satir"><span>Toplam tüketim</span><span id="sh-top">–</span></div>
+      <div class="sh-satir"><span>Aşım</span><span id="sh-asim">–</span></div>
+      <div class="sh-toplam" id="sh-kutu"><span>Tahsil edilecek</span><strong id="sh-tutar">–</strong></div>
+    </div>
+    <div class="sh-alt"><button class="btn btn-primary" id="sh-kopya">Sonucu kopyala</button><button class="btn" id="sh-temizle">Temizle</button></div>
+  </div>`;
+  document.body.appendChild(ov);
+
+  const oku=id=>{let s=q(id).value.trim();if(!s)return null;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=Number(s);return isFinite(n)&&n>=0?n:NaN;};
+  const yaz=n=>n.toLocaleString('tr-TR',{maximumFractionDigits:2});
+  const yuvarla=n=>Math.round(n*100)/100;
+
+  function hesapla(){
+    let top=0,tam=true,hata='';const dolu=[];
+    FAZ.forEach(l=>{
+      const g=oku('sh-g'+l),c=oku('sh-c'+l);let f='–';
+      if(Number.isNaN(g)||Number.isNaN(c)){hata=l+': geçerli bir sayı girin.';tam=false;}
+      else if(g===null&&c===null){}
+      else if(g===null||c===null)tam=false;
+      else if(c<g){hata=l+': çıkış değeri girişten küçük olamaz.';tam=false;}
+      else{top+=c-g;f=yaz(c-g);dolu.push(l);}
+      q('sh-f'+l).textContent=f;
+    });
+    const hak=oku('sh-hak'),fiyat=oku('sh-fiyat');
+    if(!(hak>=0)||hak===null||!(fiyat>=0)||fiyat===null){hata='Kullanım hakkını ve kWh ücretini girin.';tam=false;}
+    if(!dolu.length)tam=false;
+    top=yuvarla(top);
+    const asim=tam?Math.max(0,yuvarla(top-hak)):0;
+    q('sh-hata').textContent=hata;
+    q('sh-top').textContent=tam?yaz(top)+' kWh':'–';
+    q('sh-asim').textContent=tam?yaz(asim)+' kWh':'–';
+    q('sh-tutar').textContent=tam?yaz(asim*fiyat)+' TL':'–';
+    q('sh-kutu').classList.toggle('asim',asim>0);
+    const oda=q('sh-oda').value.trim();
+    ozet=tam?`${oda?'Oda '+oda+' · ':''}${tip} · ${gun} günlük devre\n`+dolu.map(l=>`${l}: ${q('sh-g'+l).value} → ${q('sh-c'+l).value} (${q('sh-f'+l).textContent} kWh)`).join('\n')+`\nToplam: ${yaz(top)} kWh\nHak: ${yaz(hak)} kWh\nAşım: ${yaz(asim)} kWh × ${yaz(fiyat)} TL\nTahsil edilecek: ${yaz(asim*fiyat)} TL`:'';
+  }
+
+  const kapat=()=>ov.classList.remove('open');
+  btn.onclick=()=>ov.classList.add('open');
+  q('sh-kapat').onclick=kapat;
+  ov.addEventListener('click',e=>{
+    if(e.target===ov)return kapat();
+    const b=e.target.closest('.sh-seg button');if(!b)return;
+    [...b.parentNode.children].forEach(x=>x.classList.toggle('on',x===b));
+    if(b.parentNode.dataset.k==='gun')gun=b.dataset.v;else tip=b.dataset.v;
+    q('sh-hak').value=HAK[gun][tip];hesapla();
+  });
+  ov.addEventListener('input',hesapla);
+  const bildir=t=>{q('sh-kopya').textContent=t;setTimeout(()=>q('sh-kopya').textContent='Sonucu kopyala',2000);};
+  q('sh-kopya').onclick=()=>{if(!ozet)return bildir('Önce değerleri girin');navigator.clipboard.writeText(ozet).then(()=>bildir('Kopyalandı'),()=>bildir('Kopyalanamadı'));};
+  q('sh-temizle').onclick=()=>{ov.querySelectorAll('input:not(#sh-fiyat)').forEach(i=>i.value='');q('sh-hak').value=HAK[gun][tip];hesapla();};
+
+  // Düğme yalnızca Sayaç modunda görünür
+  const goster=()=>{btn.classList.toggle('show',mode==='elektrik');updateTopbarHeight();};
+  const eski=window.setMode;
+  window.setMode=m=>{eski(m);goster();};
+  if(!new URLSearchParams(location.search).get('oda'))goster();
+})();
+</script>
+<!-- ── SAYAÇ HESAPLAMA (bitiş) ── -->
+<!-- ── KAT GÖRÜNÜMÜ (başlangıç) ── -->
+<style>
+  #kat-ui{display:none;padding:14px;max-width:450px;margin:0 auto}
+  #kat-ara{margin-bottom:10px;font-size:16px}
+  #kat-serit{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px}
+  #kat-serit button{flex:0 0 44px;height:44px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:600 15px 'DM Sans',sans-serif}
+  #kat-serit button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  #kat-baslik{font-size:13px;color:var(--muted);margin:4px 0 10px}
+  #kat-odalar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  #kat-odalar button{height:64px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:500 19px 'DM Mono',monospace}
+  #kat-odalar button.kayit{background:var(--accent-light);border-color:var(--accent-mid);color:var(--accent);font-weight:700}
+  @media (max-width:700px),(max-height:500px){ #egrid{display:none} #kat-ui{display:block} }
+</style>
+<script>
+(function(){
+  let kat=1;try{kat=Number(localStorage.getItem('seciliKat'))||1;}catch(e){}
+  const ui=document.createElement('div');ui.id='kat-ui';
+  ui.innerHTML='<input id="kat-ara" inputmode="numeric" placeholder="Oda no yaz (ör: 307)"><div id="kat-serit"></div><div id="kat-baslik"></div><div id="kat-odalar"></div>';
+  q('egrid').insertAdjacentElement('beforebegin',ui);
+  function ciz(){
+    q('kat-serit').innerHTML=Array.from({length:15},(_,i)=>`<button data-kat="${i+1}" class="${i+1===kat?'on':''}">${i+1}</button>`).join('');
+    const odalar=Array.from({length:18},(_,i)=>kat*100+i+1);
+    q('kat-baslik').textContent=`${kat}. kat · ${odalar.filter(o=>roomsWithEntries.has(String(o))).length} odada sayaç kaydı var`;
+    q('kat-odalar').innerHTML=odalar.map(o=>`<button data-oda="${o}" class="${roomsWithEntries.has(String(o))?'kayit':''}">${o}</button>`).join('');
+  }
+  ui.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.oda)return openPanel(Number(b.dataset.oda));
+    kat=Number(b.dataset.kat);try{localStorage.setItem('seciliKat',kat);}catch(e){}ciz();
+  });
+  q('kat-ara').addEventListener('input',e=>{
+    const n=Number(e.target.value),f=Math.floor(n/100),r=n%100;
+    if(e.target.value.length>=3&&f>=1&&f<=15&&r>=1&&r<=18){kat=f;ciz();e.target.value='';e.target.blur();openPanel(n);}
+  });
+  const eski=window.renderGrid;
+  window.renderGrid=()=>{eski();ciz();};
+  ciz();
+})();
+</script>
+<!-- ── KAT GÖRÜNÜMÜ (bitiş) ── -->
 </body>
 </html>
